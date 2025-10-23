@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>King David Academy Student Portal</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        /* Define color palette with Tailwind defaults for custom colors */
+        .color-primary { background-color: #6F4E37; } /* Chocolate */
+        .color-primary-hover { background-color: #583e29; }
+        .color-accent { background-color: #F472B6; } /* Pink */
+        .color-accent-hover { background-color: #ec4899; }
+
+        /* General Styles for Inputs, Buttons, and Layout */
+        body { font-family: Arial, sans-serif; background-color: #f3f4f6; color: #1f2937; margin: 0; }
+        .input { width: 100%; padding: 0.5rem; border: 1px solid #e5e7eb; border-radius: 0.375rem; margin-bottom: 0.5rem; transition: border-color 0.15s; }
+        .input:focus { border-color: #6F4E37; outline: none; box-shadow: 0 0 0 1px #6F4E37; }
+        .btn { padding: 0.5rem 1rem; border-radius: 0.375rem; color: white; border: none; cursor: pointer; transition: background-color 0.15s, opacity 0.15s; font-weight: 500;}
+        .btn.outline { background-color: transparent; border: 1px solid #6F4E37; color: #6F4E37; }
+        .btn.outline:hover { background-color: #e5e7eb; }
+        
+        /* Table Styles */
+        table th, table td { padding: 1rem; border: 1px solid #e5e7eb; text-align: left; }
+        table th { background-color: #6F4E37; color: white; font-weight: 600; }
+        table tr:hover { background-color: #f5f5f5; }
+
+        /* Modal Styles */
+        .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex; justify-content: center; align-items: center; z-index: 100; backdrop-filter: blur(2px); }
+        .modal-content { 
+            background: white; 
+            padding: 1.5rem; 
+            border-radius: 0.75rem; 
+            width: 95%; 
+            max-width: 600px; 
+            box-shadow: 0 15px 30px rgba(0,0,0,0.2);
+            animation: fadeIn 0.3s ease-out;
+        }
+
+        /* Utility for Icons */
+        .icon { display: inline-block; width: 1.25rem; height: 1.25rem; vertical-align: middle; margin-right: 0.5rem; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script src="https://unpkg.com/react@17/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@17/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const STORAGE_KEY = 'kda_data_v1';
+        
+        // --- Fictional Data Expansion ---
+        const sampleStudents = [
+          { id: 's1', name: 'David N.', grade: 'A', class: 'Form 1', phone: '0788 000 111', guardian: 'Mrs. N', notes: 'Top student in Math.' },
+          { id: 's2', name: 'Mary K.', grade: 'B+', class: 'Form 2', phone: '0788 222 333', guardian: 'Mr. K', notes: 'Needs extra help in Science.' },
+        ];
+
+        const activitiesData = [
+            { id: 1, name: 'Robotics Club', day: 'Wed', time: '15:00', teacher: 'Mr. Smith', fee: '$50', status: 'Open', image: 'https://via.placeholder.com/150/6F4E37/FFFFFF?text=Robotics' },
+            { id: 2, name: 'Creative Writing', day: 'Mon', time: '14:30', teacher: 'Ms. Alice', fee: 'Free', status: 'Full', image: 'https://via.placeholder.com/150/F472B6/FFFFFF?text=Writing' },
+            { id: 3, name: 'Football Team', day: 'Tue/Thu', time: '16:00', teacher: 'Coach Z', fee: 'N/A', status: 'Open', image: 'https://via.placeholder.com/150/808080/FFFFFF?text=Football' },
+        ];
+
+        const menuData = [
+            { day: 'Monday', meal: 'Chicken & Rice', side: 'Steamed Greens', snack: 'Apple Slices', image: 'https://via.placeholder.com/150/6F4E37/FFFFFF?text=Chicken+Rice' },
+            { day: 'Tuesday', meal: 'Pasta with Meat Sauce', side: 'Garlic Bread', snack: 'Yogurt', image: 'https://via.placeholder.com/150/F472B6/FFFFFF?text=Pasta' },
+            { day: 'Wednesday', meal: 'Grilled Fish', side: 'Roasted Potatoes', snack: 'Fruit Salad', image: 'https://via.placeholder.com/150/808080/FFFFFF?text=Fish' },
+        ];
+        // --- End Fictional Data ---
+        
+        function uid(prefix='id') { return prefix + '_' + Math.random().toString(36).slice(2,9); }
+
+        function App() {
+          const [state, setState] = useState(() => {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            return saved ? JSON.parse(saved) : { students: sampleStudents, reminders: [] };
+          });
+          const [query, setQuery] = useState('');
+          const [editing, setEditing] = useState(null);
+          const [reminderForm, setReminderForm] = useState({ title:'', datetime:'', note:'' });
+          const [activeTab, setActiveTab] = useState('students'); // New state for tabs
+
+          const reminderTimersRef = useRef({});
+
+          // Save state to LocalStorage
+          useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }, [state]);
+
+          // Notification Logic
+          useEffect(() => {
+            if (!('Notification' in window)) return;
+            if (Notification.permission === 'default') Notification.requestPermission();
+            scheduleAllReminders();
+            return cancelAllTimers;
+          }, [state.reminders]);
+
+          function cancelAllTimers() {
+            Object.values(reminderTimersRef.current).forEach(clearTimeout);
+            reminderTimersRef.current = {};
+          }
+
+          function scheduleAllReminders() {
+            cancelAllTimers();
+            const now = Date.now();
+            state.reminders.forEach(r => {
+              const ms = new Date(r.datetime).getTime() - now;
+              if (ms <= 1000) return;
+              const t = setTimeout(() => showReminder(r), ms);
+              reminderTimersRef.current[r.id] = t;
+            });
+          }
+
+          function showReminder(r) {
+            if ('Notification' in window && Notification.permission === 'granted') {
+              new Notification(r.title || 'King David Academy', { body: r.note || 'Time for study', tag: r.id });
+            } else {
+              alert(`🔔 Reminder: ${r.title}\n${r.note || ''}`);
+            }
+            setState(prev => ({
+              ...prev,
+              reminders: prev.reminders.map(rem => rem.id===r.id ? {...rem, fired:true} : rem)
+            }));
+          }
+
+          // CRUD Operations for Students
+          function addStudent(student) { setState(prev => ({ ...prev, students: [{...student, id:uid('s')}, ...prev.students] })); }
+          function updateStudent(id, payload) { setState(prev => ({ ...prev, students: prev.students.map(s=>s.id===id?{...s,...payload}:s) })); }
+          function deleteStudent(id) { if(window.confirm('Delete this student?')) setState(prev=>({...prev, students: prev.students.filter(s=>s.id!==id)})); }
+
+          // Reminder Operations
+          function addReminder() {
+            if(!reminderForm.title||!reminderForm.datetime) return alert('Fill title & date/time.');
+            if(new Date(reminderForm.datetime).getTime() < Date.now()) return alert('Cannot schedule a reminder in the past.');
+            
+            const r = {...reminderForm, id:uid('r'), fired:false};
+            setState(prev=>({...prev, reminders:[r,...prev.reminders]}));
+            setReminderForm({title:'',datetime:'',note:''});
+          }
+
+          function deleteReminder(id){ setState(prev=>({...prev, reminders: prev.reminders.filter(r=>r.id!==id)})); }
+
+          // CSV Export/Import
+          function exportCSV(){
+            const header = ['id','name','grade','class','phone','guardian','notes'];
+            const rows = state.students.map(s=>header.map(h=>`"${String(s[h]||'').replace(/"/g, '""')}"`).join(','));
+            const csv = [header.join(','),...rows].join('\n');
+            const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'});
+            const url = URL.createObjectURL(blob);
+            const a=document.createElement('a'); a.href=url; a.download='kda_students.csv'; a.click(); URL.revokeObjectURL(url);
+          }
+
+          function importCSV(file){
+            const reader=new FileReader();
+            reader.onload=e=>{
+              try {
+                const lines=e.target.result.split(/\r?\n/).filter(Boolean);
+                if(lines.length < 1) throw new Error('File is empty.');
+                const header = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+                const rows = lines.slice(1);
+                const students = rows.map(rline=>{
+                    const parts = rline.split(',');
+                    const obj={};
+                    header.forEach((h,i)=>obj[h]=(parts[i]||'').trim().replace(/^"|"$/g,''));
+                    return {...obj,id:uid('s')};
+                }).filter(s => s.name);
+                setState(prev=>({...prev, students:[...students,...prev.students]}));
+                alert(`Successfully imported ${students.length} students.`);
+              } catch(error) {
+                alert("Failed to process CSV file.");
+              }
+            }
+            reader.readAsText(file);
+          }
+
+          const filtered = state.students.filter(s=>(
+            s.name+s.class+s.grade+s.phone+s.guardian+s.notes
+          ).toLowerCase().includes(query.toLowerCase()));
+
+
+          // --- Tab Content Renderers ---
+
+          function renderStudentsTab() {
+            return (
+                <>
+                <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-3">
+                    <h2 className="text-2xl font-semibold text-gray-700">Student Records ({state.students.length})</h2>
+                    <div className="flex flex-wrap gap-2 w-full md:w-auto justify-end">
+                      <input 
+                        value={query} 
+                        onChange={e=>setQuery(e.target.value)} 
+                        placeholder="Search students..." 
+                        className="input w-full sm:w-40 md:w-60" 
+                      />
+                      <button className="btn color-primary color-primary-hover" onClick={exportCSV}>Export CSV</button>
+                      <label className="btn color-accent color-accent-hover cursor-pointer">Import CSV
+                        <input type="file" className="hidden" accept=".csv" onChange={e=>importCSV(e.target.files[0])} />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full border text-sm min-w-[700px] border-collapse">
+                      <thead>
+                        <tr>
+                          <th className="px-4">Name</th>
+                          <th className="px-4 text-center">Grade</th>
+                          <th className="px-4 text-center">Class</th>
+                          <th className="px-4 text-center">Phone</th>
+                          <th className="px-4">Guardian</th>
+                          <th className="px-4 text-center">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filtered.length > 0 ? filtered.map(s=>(
+                          <tr key={s.id} className="hover:bg-gray-50">
+                            <td className="px-4 font-medium py-3">{s.name}</td>
+                            <td className="px-4 text-center">{s.grade}</td>
+                            <td className="px-4 text-center">{s.class}</td>
+                            <td className="px-4 text-center">{s.phone}</td>
+                            <td className="px-4">{s.guardian}</td>
+                            <td className="px-4 flex gap-2 justify-center py-2">
+                              <button className="btn text-xs py-1 px-2 bg-blue-500 hover:bg-blue-600" onClick={()=>setEditing(s)}>Edit</button>
+                              <button className="btn outline text-xs py-1 px-2 border-gray-400 text-gray-700 hover:bg-red-50" onClick={()=>deleteStudent(s.id)}>Delete</button>
+                            </td>
+                          </tr>
+                        )) : (
+                          <tr><td colSpan="6" className="p-6 text-center text-gray-500 bg-gray-50">No students match your search query.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="mt-8 p-4 border rounded-lg bg-gray-100 shadow-inner">
+                    <h3 className="font-bold mb-3 text-xl text-gray-700">Add New Student</h3>
+                    <StudentForm onSubmit={addStudent} />
+                  </div>
+                </>
+            );
+          }
+
+          function renderActivitiesTab() {
+              return (
+                  <div>
+                      <h2 className="text-2xl font-semibold mb-6 text-gray-700">Extra-Curricular Activities</h2>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                          {activitiesData.map(a => (
+                              <div key={a.id} className="bg-white p-4 rounded-lg shadow-md border-t-4 border-t-color-primary">
+                                  <img src={a.image} alt={a.name} className="w-full h-32 object-cover rounded-md mb-3" />
+                                  <h3 className="text-lg font-bold text-color-primary">{a.name}</h3>
+                                  <p className="text-sm text-gray-600 mt-1">
+                                    <span className="icon">📅</span> **Day:** {a.day} <br />
+                                    <span className="icon">⏰</span> **Time:** {a.time} <br />
+                                    <span className="icon">👨‍🏫</span> **Teacher:** {a.teacher} <br />
+                                    <span className="icon">💰</span> **Fee:** <span className={a.fee === 'Free' ? 'text-green-600 font-bold' : 'font-bold'}>{a.fee}</span>
+                                  </p>
+                                  <div className={`mt-3 text-sm font-semibold ${a.status === 'Open' ? 'text-green-600' : 'text-red-600'}`}>Status: {a.status}</div>
+                                  <button className={`btn w-full mt-3 ${a.status === 'Full' ? 'bg-gray-400 cursor-not-allowed' : 'color-accent color-accent-hover'}`} disabled={a.status === 'Full'}>
+                                      {a.status === 'Full' ? 'Waitlist' : 'Enroll Now'}
+                                  </button>
+                              </div>
+                          ))}
+                      </div>
+
+                      <h3 className="text-xl font-semibold mt-10 mb-4 text-gray-700 border-b pb-2">Academic Resources</h3>
+                      <ul className="space-y-3">
+                          <li className="p-3 bg-white shadow rounded-lg flex justify-between items-center">
+                              <span className="font-medium text-gray-800"><span className="icon">📘</span> Curriculum Map</span>
+                              <a href="#" className="text-blue-500 hover:text-blue-700 font-semibold">View PDF</a>
+                          </li>
+                          <li className="p-3 bg-white shadow rounded-lg flex justify-between items-center">
+                              <span className="font-medium text-gray-800"><span className="icon">📝</span> Exam Timetable (Term 2)</span>
+                              <a href="#" className="text-blue-500 hover:text-blue-700 font-semibold">Download</a>
+                          </li>
+                      </ul>
+                  </div>
+              );
+          }
+
+          function renderFoodTab() {
+              return (
+                  <div>
+                      <h2 className="text-2xl font-semibold mb-6 text-gray-700">Cafeteria Menu (Sample Week)</h2>
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                          {menuData.map((item, index) => (
+                              <div key={index} className="bg-white p-5 rounded-lg shadow-xl border-l-4 border-l-color-accent">
+                                  <div className="flex items-center mb-3">
+                                      <span className="text-2xl mr-3" role="img" aria-label="Day">☀️</span>
+                                      <h3 className="text-xl font-bold text-gray-800">{item.day}</h3>
+                                  </div>
+                                  <img src={item.image} alt={item.meal} className="w-full h-40 object-cover rounded-md mb-3 border border-gray-200" />
+                                  <p className="text-md mt-2">
+                                    <span className="icon text-color-primary">🍽️</span> **Main Meal:** <span className="font-semibold">{item.meal}</span> <br/>
+                                    <span className="icon text-color-primary">🥦</span> **Side/Veg:** {item.side} <br/>
+                                    <span className="icon text-color-primary">🍎</span> **Snack:** {item.snack}
+                                  </p>
+                              </div>
+                          ))}
+                      </div>
+                      <div className="mt-8 p-4 bg-gray-100 rounded-lg text-sm text-gray-600 border border-gray-300">
+                          <span className="icon text-red-600">🚨</span> *Allergies: Please notify the school administration of any severe dietary restrictions or allergies. Vegetarian and halal options are available upon request.*
+                      </div>
+                  </div>
+              );
+          }
+
+
+          // --- Main App Render ---
+          return (
+            <div className="p-4 md:p-8 max-w-7xl mx-auto">
+              <header className="flex justify-between items-center pb-4 mb-6 border-b-2 border-color-primary">
+                <h1 className="text-4xl font-extrabold text-color-primary">King David Academy</h1>
+                <span className="text-lg font-semibold text-gray-600">Welcome, Portal Admin 👋</span>
+              </header>
+
+              {/* Navigation Tabs */}
+              <div className="mb-6 border-b border-gray-300 flex space-x-4 overflow-x-auto">
+                <button 
+                    onClick={() => setActiveTab('students')}
+                    className={`pb-3 px-4 font-semibold text-lg transition duration-200 ${activeTab === 'students' ? 'border-b-4 border-color-primary text-color-primary' : 'text-gray-600 hover:text-color-primary'}`}
+                >
+                    <span className="icon">👨‍🎓</span> Student Management
+                </button>
+                <button 
+                    onClick={() => setActiveTab('activities')}
+                    className={`pb-3 px-4 font-semibold text-lg transition duration-200 ${activeTab === 'activities' ? 'border-b-4 border-color-primary text-color-primary' : 'text-gray-600 hover:text-color-primary'}`}
+                >
+                    <span className="icon">⚽</span> Activities & Academics
+                </button>
+                <button 
+                    onClick={() => setActiveTab('food')}
+                    className={`pb-3 px-4 font-semibold text-lg transition duration-200 ${activeTab === 'food' ? 'border-b-4 border-color-primary text-color-primary' : 'text-gray-600 hover:text-color-primary'}`}
+                >
+                    <span className="icon">🍎</span> Cafeteria Menu
+                </button>
+              </div>
+
+              <div className="flex flex-col lg:flex-row gap-6">
+                {/* Main Content Area (Tab Content) */}
+                <div className="flex-1 bg-white p-6 rounded-xl shadow-2xl order-2 lg:order-1">
+                    {activeTab === 'students' && renderStudentsTab()}
+                    {activeTab === 'activities' && renderActivitiesTab()}
+                    {activeTab === 'food' && renderFoodTab()}
+                </div>
+
+                {/* Reminders Panel (Fixed on the right) */}
+                <div className="w-full lg:w-80 bg-white p-6 rounded-xl shadow-2xl order-1 lg:order-2 self-start sticky top-0">
+                  <h2 className="text-2xl font-bold mb-4 text-color-accent border-b pb-2">Study Reminders</h2>
+                  
+                  <div className="space-y-3 mb-5 p-3 border rounded-lg bg-pink-50 border-pink-200">
+                      <input className="input" placeholder="Reminder Title" value={reminderForm.title} onChange={e=>setReminderForm(r=>({...r,title:e.target.value}))} required/>
+                      <input type="datetime-local" className="input" value={reminderForm.datetime} onChange={e=>setReminderForm(r=>({...r,datetime:e.target.value}))} required/>
+                      <textarea className="input" placeholder="Note (optional)" value={reminderForm.note} onChange={e=>setReminderForm(r=>({...r,note:e.target.value}))} rows="2"></textarea>
+                      <button className="btn w-full color-accent color-accent-hover" onClick={addReminder}>Schedule Reminder</button>
+                  </div>
+
+                  <h3 className="font-bold text-lg mb-3 border-t pt-3 text-gray-700">Scheduled:</h3>
+                  {state.reminders.length===0 ? <p className="text-sm text-gray-500">No reminders scheduled.</p> :
+                    <ul className="space-y-3 max-h-96 overflow-y-auto pr-1">
+                      {state.reminders
+                        .sort((a,b) => new Date(a.datetime) - new Date(b.datetime))
+                        .map(r=>(
+                        <li key={r.id} className={`border p-3 rounded-lg transition duration-200 ${r.fired ? 'bg-red-100 border-red-400 opacity-60' : 'bg-green-100 border-green-400 hover:shadow-md'}`}>
+                          <div className="flex justify-between items-start">
+                            <div className="truncate pr-2">
+                              <div className="font-bold text-gray-800">{r.title}</div>
+                              <div className="text-xs font-mono text-gray-600 mt-0.5">{new Date(r.datetime).toLocaleString()}</div>
+                            </div>
+                            <button className="btn outline text-xs py-0.5 px-1.5 border-gray-500 text-gray-700 hover:bg-gray-200" onClick={()=>deleteReminder(r.id)}>Delete</button>
+                          </div>
+                          {r.note && <div className="text-sm mt-1 text-gray-700">{r.note}</div>}
+                          <div className={`text-xs mt-1 font-semibold ${r.fired ? 'text-red-700' : 'text-green-700'}`}>{r.fired ? '🔔 FIRED' : '⏳ SCHEDULED'}</div>
+                        </li>
+                      ))}
+                    </ul>
+                  }
+                </div>
+              </div>
+
+              {/* Edit Student Modal */}
+              {editing && <Modal onClose={()=>setEditing(null)}>
+                <h2 className="text-2xl font-bold mb-4 text-color-primary">Edit Student Record</h2>
+                <StudentForm 
+                  initial={editing} 
+                  onSubmit={(payload)=>{updateStudent(editing.id,payload); setEditing(null)}} 
+                  onCancel={()=>setEditing(null)}
+                />
+              </Modal>}
+            </div>
+          );
+        }
+
+        // --- Components ---
+
+        function StudentForm({ onSubmit, initial=null, onCancel }) {
+          const [form, setForm] = useState(initial||{ name:'', grade:'', class:'', phone:'', guardian:'', notes:'' });
+          useEffect(()=>{ if(initial) setForm(initial); }, [initial]);
+          
+          const isFormValid = form.name.trim() !== '' && form.grade.trim() !== '' && form.class.trim() !== '';
+
+          return (
+            <form onSubmit={e=>{ 
+              e.preventDefault(); 
+              if (!isFormValid) return alert('Name, Grade, and Class are required fields.');
+              onSubmit(form); 
+              if(!initial) setForm({ name:'', grade:'', class:'', phone:'', guardian:'', notes:'' });
+            }} className="space-y-3">
+              <input className="input" placeholder="Full Name (Required)" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} required/>
+              <div className="flex gap-3">
+                <input className="input w-1/3" placeholder="Grade (e.g., A+)" value={form.grade} onChange={e=>setForm(f=>({...f,grade:e.target.value}))} required/>
+                <input className="input w-2/3" placeholder="Class/Form (e.g., Form 2)" value={form.class} onChange={e=>setForm(f=>({...f,class:e.target.value}))} required/>
+              </div>
+              <input className="input" placeholder="Phone Number" value={form.phone} onChange={e=>setForm(f=>({...f,phone:e.target.value}))}/>
+              <input className="input" placeholder="Guardian Name" value={form.guardian} onChange={e=>setForm(f=>({...f,guardian:e.target.value}))}/>
+              <textarea className="input" placeholder="Notes (optional)" value={form.notes} onChange={e=>setForm(f=>({...f,notes:e.target.value}))} rows="3"></textarea>
+
+              <div className="flex gap-2 pt-2">
+                <button type="submit" className="btn flex-1 color-primary color-primary-hover text-lg py-2" disabled={!isFormValid}>{initial ? 'Update Record' : 'Add Student'}</button>
+                {onCancel && <button type="button" className="btn outline text-lg py-2" onClick={onCancel}>Cancel</button>}
+              </div>
+            </form>
+          );
+        }
+
+        function Modal({ children, onClose }) {
+          useEffect(() => {
+            const handleEscape = (event) => {
+              if (event.key === 'Escape') onClose();
+            };
+            window.addEventListener('keydown', handleEscape);
+            return () => window.removeEventListener('keydown', handleEscape);
+          }, [onClose]);
+
+          return (
+            <div className="modal-bg" onClick={onClose}>
+              <div className="modal-content" onClick={e=>e.stopPropagation()}>
+                {children}
+              </div>
+            </div>
+          );
+        }
+
+        // Initialize the application
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
